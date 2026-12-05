@@ -30,6 +30,32 @@ export interface ScheduleTeacherOption {
   name: string;
 }
 
+export interface SpellFavorite {
+  id: string;
+  spellId: string | null;
+  externalSource: string | null;
+  externalSpellId: string | null;
+  spell: {
+    name: string | null;
+    category: string | null;
+    effect: string | null;
+  } | null;
+  createdAt: string;
+}
+
+export interface HousePointsRecord {
+  id: string;
+  name: string;
+  points: number;
+}
+
+export interface HousePointsUpdateResponse {
+  houseName: string;
+  points: number;
+  pointsDelta: number;
+  reason: string | null;
+}
+
 async function backendFetch(
   path: string,
   options: RequestInit = {}
@@ -259,19 +285,6 @@ export async function createCustomPotion(
   return response.json();
 }
 
-export interface SpellFavorite {
-  id: string;
-  spellId: string | null;
-  externalSource: string | null;
-  externalSpellId: string | null;
-  spell: {
-    name: string | null;
-    category: string | null;
-    effect: string | null;
-  } | null;
-  createdAt: string;
-}
-
 export async function getSpellFavorites(): Promise<SpellFavorite[]> {
   const response = await backendFetch('/spells/favorites');
 
@@ -317,4 +330,38 @@ export async function removeSpellFavorite(id: string): Promise<void> {
       await getErrorMessage(response, 'Não foi possível remover o favorito.')
     );
   }
+}
+
+export async function getHousePoints(): Promise<HousePointsRecord[]> {
+  const response = await backendFetch('/houses/points');
+
+  if (!response.ok) {
+    throw new Error(
+      await getErrorMessage(response, 'Não foi possível carregar os pontos.')
+    );
+  }
+
+  return response.json();
+}
+
+export async function updateHousePoints(
+  houseName: string,
+  pointsDelta: number,
+  reason?: string
+): Promise<HousePointsUpdateResponse> {
+  const response = await backendFetch('/houses/points', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ houseName, pointsDelta, reason })
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await getErrorMessage(response, 'Não foi possível atualizar os pontos.')
+    );
+  }
+
+  return response.json();
 }

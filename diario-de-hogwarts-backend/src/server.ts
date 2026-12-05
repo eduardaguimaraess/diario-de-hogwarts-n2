@@ -6,12 +6,13 @@ import { scheduleHistoryRoutes } from './routes/scheduleHistoryRoutes.js';
 import { scheduleRoutes } from './routes/scheduleRoutes.js';
 import { spellsRoutes } from './routes/spellsRoutes.js';
 import { potionsRoutes } from './routes/potionsRoutes.js';
+import { spellFavoritesRoutes } from './routes/spellFavoritesRoutes.js';
+import { housePointsRoutes } from './routes/housePointsRoutes.js';
 import { database } from './database/connection.js';
 import {
   closeMongoConnection,
   connectMongo
 } from './database/mongodbConnection.js';
-import { spellFavoritesRoutes } from './routes/spellFavoritesRoutes.js';
 
 const server = Fastify({
   logger: true
@@ -65,6 +66,7 @@ async function main() {
     await server.register(spellsRoutes);
     await server.register(potionsRoutes);
     await server.register(spellFavoritesRoutes);
+    await server.register(housePointsRoutes);
 
     await database.query('SELECT 1');
     console.log('Conexão com o MySQL estabelecida.');
