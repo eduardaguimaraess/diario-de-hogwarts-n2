@@ -1,7 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { getSpells, getCustomSpells, createCustomSpell } from '../services/api';
-import type { Spell, CustomSpell, UserProfile } from '../types/hogwarts';
+import {
+  getSpells,
+  getCustomSpells,
+  createCustomSpell,
+  getSpellFavorites,
+  addSpellFavorite,
+  removeSpellFavorite
+} from '../services/api';
+import type { SpellFavorite } from '../services/api';
+import type { Spell, CustomSpell } from '../types/hogwarts';
 import { Scroll, Wand2, Plus, Loader2, X, BookOpen, ChevronRight, Star } from 'lucide-react';
 
 export function Spells() {
@@ -12,7 +20,7 @@ export function Spells() {
   const [loadingPublic, setLoadingPublic] = useState<boolean>(true);
 
   // Estado dos Favoritos (alinhado com o Favorites.tsx)
-  const [favorites, setFavorites] = useState<string[]>([]);
+  const [favorites, setFavorites] = useState<SpellFavorite[]>([]);
 
   // Estados da API Própria (Fastify)
   const [customSpells, setCustomSpells] = useState<CustomSpell[]>([]);
@@ -22,11 +30,16 @@ export function Spells() {
 
   // Carrega os favoritos atuais do localStorage
   useEffect(() => {
-    const userJson = localStorage.getItem('hogwarts_user');
-    if (userJson) {
-      const user: UserProfile = JSON.parse(userJson);
-      setFavorites(user.favorites || []);
+    async function loadFavorites() {
+      try {
+        const data = await getSpellFavorites();
+        setFavorites(data);
+      } catch (err) {
+        console.error('Erro ao carregar favoritos:', err);
+      }
     }
+
+    loadFavorites();
   }, []);
 
   // Carrega a lista da API Pública
@@ -46,23 +59,36 @@ export function Spells() {
   }, []);
 
   // Alterna o estado de favorito de um feitiço e persiste no localStorage
-  const toggleFavorite = (spellId: string) => {
-    const userJson = localStorage.getItem('hogwarts_user');
-    const user: UserProfile = userJson
-      ? JSON.parse(userJson)
-      : { username: 'Estudante', house: 'Grifinória', wand: 'Padrão', favorites: [] };
+  async function toggleFavorite(spellId: string) {
+    const existingFavorite = favorites.find(
+      (favorite) =>
+        favorite.externalSource === 'potterdb' &&
+        favorite.externalSpellId === spellId
+    );
 
-    const currentFavorites = user.favorites || [];
-    const isFav = currentFavorites.includes(spellId);
+    try {
+      if (existingFavorite) {
+        await removeSpellFavorite(existingFavorite.id);
+        setFavorites((current) =>
+          current.filter((favorite) => favorite.id !== existingFavorite.id)
+        );
+        return;
+      }
 
-    const updatedFavorites = isFav
-      ? currentFavorites.filter(id => id !== spellId)
-      : [...currentFavorites, spellId];
+      const createdFavorite = await addSpellFavorite({
+        externalSource: 'potterdb',
+        externalSpellId: spellId
+      });
 
-    const updatedUser = { ...user, favorites: updatedFavorites };
-    localStorage.setItem('hogwarts_user', JSON.stringify(updatedUser));
-    setFavorites(updatedFavorites);
-  };
+      setFavorites((current) => [...current, createdFavorite]);
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível atualizar os favoritos.'
+      );
+    }
+  }
 
   // Carrega os feitiços do Backend Fastify
   async function loadCustomSpells() {
@@ -97,7 +123,7 @@ export function Spells() {
 
   return (
     <div style={{ padding: '2rem', maxWidth: '1100px', margin: '0 auto' }}>
-      
+
       {/* Cabeçalho da Página */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
@@ -146,15 +172,19 @@ export function Spells() {
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.25rem' }}>
             {publicSpells.map((spell) => {
-              const isFav = favorites.includes(spell.id);
+              const isFav = favorites.some(
+                (favorite) =>
+                  favorite.externalSource === 'potterdb' &&
+                  favorite.externalSpellId === spell.id
+              );
 
               return (
-                <div 
-                  key={spell.id} 
-                  style={{ 
-                    backgroundColor: '#0b162c', 
-                    border: '1px solid var(--border-color)', 
-                    borderRadius: '12px', 
+                <div
+                  key={spell.id}
+                  style={{
+                    backgroundColor: '#0b162c',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: '12px',
                     padding: '1.25rem',
                     display: 'flex',
                     flexDirection: 'column',

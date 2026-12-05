@@ -1,18 +1,39 @@
 import type { FastifyInstance } from 'fastify';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import { database } from '../database/connection.js';
 import { requireAuthentication } from '../modules/auth/authGuards.js';
-import {
-  initialPotionsData,
-  type CustomPotion
-} from '../data/potionsData.js';
 
-let potionsDb: CustomPotion[] = [...initialPotionsData];
+interface PotionRow extends RowDataPacket {
+  id: number;
+  name: string;
+  difficulty: 'Iniciante' | 'Intermediário' | 'Avançado';
+  effect: string;
+  ingredients: string;
+}
+
+const validDifficulties = [
+  'Iniciante',
+  'Intermediário',
+  'Avançado'
+] as const;
 
 export async function potionsRoutes(server: FastifyInstance) {
   server.get(
     '/potions',
     { preHandler: requireAuthentication },
     async (_request, reply) => {
-      return reply.status(200).send(potionsDb);
+      const [rows] = await database.query<PotionRow[]>(
+        `SELECT id, name, difficulty, effect, ingredients
+         FROM potions
+         ORDER BY id`
+      );
+
+      const potions = rows.map((potion) => ({
+        ...potion,
+        id: String(potion.id)
+      }));
+
+      return reply.status(200).send(potions);
     }
   );
 
@@ -20,12 +41,19 @@ export async function potionsRoutes(server: FastifyInstance) {
     '/potions',
     { preHandler: requireAuthentication },
     async (request, reply) => {
-      const { name, difficulty, effect, ingredients } = request.body as {
-        name?: string;
-        difficulty?: string;
-        effect?: string;
-        ingredients?: string;
-      };
+      const body = request.body as Record<string, unknown>;
+
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const effect = typeof body.effect === 'string' ? body.effect.trim() : '';
+      const ingredients =
+        typeof body.ingredients === 'string' && body.ingredients.trim()
+          ? body.ingredients.trim()
+          : 'Ingredientes secretos';
+
+      const difficulty =
+        typeof body.difficulty === 'string' && body.difficulty.trim()
+          ? body.difficulty.trim()
+          : 'Intermediário';
 
       if (!name || !effect) {
         return reply.status(400).send({
@@ -33,16 +61,33 @@ export async function potionsRoutes(server: FastifyInstance) {
         });
       }
 
-      const newPotion: CustomPotion = {
-        id: String(Date.now()),
-        name,
-        difficulty: difficulty || 'Intermediário',
-        effect,
-        ingredients: ingredients || 'Ingredientes secretos'
-      };
+      if (name.length > 120) {
+        return reply.status(400).send({
+          error: 'O nome da poção excede 120 caracteres.'
+        });
+      }
 
-      potionsDb.push(newPotion);
-      return reply.status(201).send(newPotion);
+      if (!validDifficulties.includes(
+        difficulty as (typeof validDifficulties)[number]
+      )) {
+        return reply.status(400).send({
+          error: 'A dificuldade deve ser Iniciante, Intermediário ou Avançado.'
+        });
+      }
+
+      const [result] = await database.execute<ResultSetHeader>(
+        `INSERT INTO potions (name, difficulty, effect, ingredients)
+         VALUES (?, ?, ?, ?)`,
+        [name, difficulty, effect, ingredients]
+      );
+
+      return reply.status(201).send({
+        id: String(result.insertId),
+        name,
+        difficulty,
+        effect,
+        ingredients
+      });
     }
   );
 }

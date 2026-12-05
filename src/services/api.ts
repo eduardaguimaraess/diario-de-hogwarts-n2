@@ -100,11 +100,17 @@ export async function getScheduleTeachers(): Promise<ScheduleTeacherOption[]> {
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(response, 'Não foi possível carregar os professores.')
+      await getErrorMessage(
+        response,
+        'Não foi possível carregar os professores.'
+      )
     );
   }
 
-  const result = (await response.json()) as { data: ScheduleTeacherOption[] };
+  const result = (await response.json()) as {
+    data: ScheduleTeacherOption[];
+  };
+
   return result.data;
 }
 
@@ -210,7 +216,10 @@ export async function createCustomSpell(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(response, 'Falha ao cadastrar o feitiço no servidor.')
+      await getErrorMessage(
+        response,
+        'Falha ao cadastrar o feitiço no servidor.'
+      )
     );
   }
 
@@ -240,9 +249,72 @@ export async function createCustomPotion(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(response, 'Falha ao registrar a poção no servidor.')
+      await getErrorMessage(
+        response,
+        'Falha ao registrar a poção no servidor.'
+      )
     );
   }
 
   return response.json();
+}
+
+export interface SpellFavorite {
+  id: string;
+  spellId: string | null;
+  externalSource: string | null;
+  externalSpellId: string | null;
+  spell: {
+    name: string | null;
+    category: string | null;
+    effect: string | null;
+  } | null;
+  createdAt: string;
+}
+
+export async function getSpellFavorites(): Promise<SpellFavorite[]> {
+  const response = await backendFetch('/spells/favorites');
+
+  if (!response.ok) {
+    throw new Error(
+      await getErrorMessage(response, 'Não foi possível carregar os favoritos.')
+    );
+  }
+
+  return response.json();
+}
+
+export async function addSpellFavorite(input: {
+  spellId?: string;
+  externalSource?: string;
+  externalSpellId?: string;
+}): Promise<SpellFavorite> {
+  const response = await backendFetch('/spells/favorites', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(input)
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await getErrorMessage(response, 'Não foi possível favoritar o feitiço.')
+    );
+  }
+
+  return response.json();
+}
+
+export async function removeSpellFavorite(id: string): Promise<void> {
+  const response = await backendFetch(
+    `/spells/favorites/${encodeURIComponent(id)}`,
+    { method: 'DELETE' }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await getErrorMessage(response, 'Não foi possível remover o favorito.')
+    );
+  }
 }

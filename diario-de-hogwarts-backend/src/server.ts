@@ -11,6 +11,7 @@ import {
   closeMongoConnection,
   connectMongo
 } from './database/mongodbConnection.js';
+import { spellFavoritesRoutes } from './routes/spellFavoritesRoutes.js';
 
 const server = Fastify({
   logger: true
@@ -63,6 +64,7 @@ async function main() {
     await server.register(scheduleRoutes);
     await server.register(spellsRoutes);
     await server.register(potionsRoutes);
+    await server.register(spellFavoritesRoutes);
 
     await database.query('SELECT 1');
     console.log('Conexão com o MySQL estabelecida.');
