@@ -17,6 +17,11 @@ import {
   Wand2
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  getHousePoints,
+  updateHousePoints
+} from '../services/api';
+import type { HousePointsRecord } from '../services/api';
 
 interface NewsItemWithMedia {
   id: string;
@@ -27,9 +32,7 @@ interface NewsItemWithMedia {
   gifUrl: string;
 }
 
-interface HousePoints {
-  name: string;
-  points: number;
+interface HousePoints extends HousePointsRecord {
   color: string;
   icon: string;
 }
@@ -43,7 +46,7 @@ const MOCK_NEWS: NewsItemWithMedia[] = [
     summary:
       'Aurores foram destacados após relatos de atividades mágicas incomuns e rastros de feitiços na Floresta Proibida.',
     gifUrl:
-      'https://media4.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3OTh0aDl2MWJ4MjV2cXJycDlmYXI1enZuYWltMGExbHhhNzR2aW9oZCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/m0Z1LPu6flQDS/200.webp'
+      'https://media4.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3OTh0aDl2MWJ4MjV2cXJycDlmYXI5enZuYWltMGExbHhhNzR2aW9oZCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/m0Z1LPu6flQDS/200.webp'
   },
   {
     id: '2',
@@ -67,33 +70,65 @@ const MOCK_NEWS: NewsItemWithMedia[] = [
   }
 ];
 
-const INITIAL_HOUSES: HousePoints[] = [
-  { name: 'Grifinória', points: 180, color: '#d32f2f', icon: '🦁' },
-  { name: 'Sonserina', points: 165, color: '#2e7d32', icon: '🐍' },
-  { name: 'Corvinal', points: 150, color: '#1976d2', icon: '🦅' },
-  { name: 'Lufa-Lufa', points: 140, color: '#fbc02d', icon: '🦡' }
-];
+const HOUSE_PRESENTATION: Record<
+  string,
+  { color: string; icon: string }
+> = {
+  Grifinória: { color: '#d32f2f', icon: '🦁' },
+  Sonserina: { color: '#2e7d32', icon: '🐍' },
+  Corvinal: { color: '#1976d2', icon: '🦅' },
+  'Lufa-Lufa': { color: '#fbc02d', icon: '🦡' }
+};
 
 export function Home() {
   const { user } = useAuth();
   const [news] = useState<NewsItemWithMedia[]>(MOCK_NEWS);
-  const [houses, setHouses] = useState<HousePoints[]>(() => {
-    const saved = localStorage.getItem('hogwarts_house_points');
-
-    if (!saved) {
-      return INITIAL_HOUSES;
-    }
-
-    try {
-      return JSON.parse(saved) as HousePoints[];
-    } catch {
-      return INITIAL_HOUSES;
-    }
-  });
+  const [houses, setHouses] = useState<HousePoints[]>([]);
+  const [loadingHouses, setLoadingHouses] = useState(true);
+  const [houseError, setHouseError] = useState<string | null>(null);
+  const [updatingHouse, setUpdatingHouse] = useState<string | null>(null);
 
   useEffect(() => {
-    localStorage.setItem('hogwarts_house_points', JSON.stringify(houses));
-  }, [houses]);
+    let cancelled = false;
+
+    async function loadHouses() {
+      try {
+        setLoadingHouses(true);
+        setHouseError(null);
+
+        const records = await getHousePoints();
+        const decoratedHouses = records.map((house) => ({
+          ...house,
+          ...(HOUSE_PRESENTATION[house.name] ?? {
+            color: '#9681d9',
+            icon: '✨'
+          })
+        }));
+
+        if (!cancelled) {
+          setHouses(decoratedHouses);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setHouseError(
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível carregar a pontuação das casas.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingHouses(false);
+        }
+      }
+    }
+
+    loadHouses();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (!user) {
     return null;
@@ -105,19 +140,34 @@ export function Home() {
   const leadingHouse = sortedHouses[0];
   const maxPoints = Math.max(...houses.map((house) => house.points), 200);
 
-  function handleUpdatePoints(houseName: string, delta: number) {
-    setHouses((currentHouses) =>
-      currentHouses.map((house) => {
-        if (house.name !== houseName) {
-          return house;
-        }
+  async function handleUpdatePoints(houseName: string, delta: number) {
+    try {
+      setUpdatingHouse(houseName);
 
-        return {
-          ...house,
-          points: Math.max(0, house.points + delta)
-        };
-      })
-    );
+      const result = await updateHousePoints(
+        houseName,
+        delta,
+        delta > 0
+          ? 'Pontos concedidos pelo painel do professor'
+          : 'Pontos retirados pelo painel do professor'
+      );
+
+      setHouses((currentHouses) =>
+        currentHouses.map((house) =>
+          house.name === houseName
+            ? { ...house, points: result.points }
+            : house
+        )
+      );
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível atualizar a pontuação.'
+      );
+    } finally {
+      setUpdatingHouse(null);
+    }
   }
 
   return (
@@ -257,152 +307,171 @@ export function Home() {
               >
                 <Award color="#FFD700" size={14} />
                 <span style={{ color: '#FFD700', fontSize: '0.75rem', fontWeight: 600 }}>
-                  Líder: {leadingHouse.icon} {leadingHouse.name} ({leadingHouse.points} pts)
+                  Líder:{' '}
+                  {leadingHouse
+                    ? `${leadingHouse.icon} ${leadingHouse.name} (${leadingHouse.points} pts)`
+                    : loadingHouses
+                      ? 'Carregando casas...'
+                      : 'Sem casas cadastradas'}
                 </span>
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {sortedHouses.map((house, index) => {
-                const percentage = Math.round((house.points / maxPoints) * 100);
+            {houseError && (
+              <p role="alert" style={{ color: '#ff6b6b' }}>
+                {houseError}
+              </p>
+            )}
 
-                return (
-                  <div
-                    key={house.name}
-                    style={{
-                      backgroundColor: '#0b162c',
-                      border:
-                        index === 0
-                          ? '1px solid #FFD700'
-                          : '1px solid var(--border-color)',
-                      borderRadius: '10px',
-                      padding: '0.85rem 1rem',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.5rem'
-                    }}
-                  >
+            {loadingHouses ? (
+              <p style={{ color: 'var(--color-lavender)' }}>
+                Carregando pontuação das casas...
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {sortedHouses.map((house, index) => {
+                  const percentage = Math.round((house.points / maxPoints) * 100);
+
+                  return (
                     <div
+                      key={house.id}
                       style={{
+                        backgroundColor: '#0b162c',
+                        border:
+                          index === 0
+                            ? '1px solid #FFD700'
+                            : '1px solid var(--border-color)',
+                        borderRadius: '10px',
+                        padding: '0.85rem 1rem',
                         display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center'
+                        flexDirection: 'column',
+                        gap: '0.5rem'
                       }}
                     >
                       <div
                         style={{
                           display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem'
+                          justifyContent: 'space-between',
+                          alignItems: 'center'
                         }}
                       >
-                        <span style={{ fontSize: '1.1rem' }}>{house.icon}</span>
-                        <span style={{ color: '#fff', fontWeight: 600, fontSize: '0.9rem' }}>
-                          {house.name}
-                        </span>
-                        {index === 0 && (
-                          <span
-                            style={{
-                              backgroundColor: '#FFD700',
-                              color: '#000',
-                              fontSize: '0.6rem',
-                              fontWeight: 700,
-                              padding: '0.1rem 0.35rem',
-                              borderRadius: '4px',
-                              textTransform: 'uppercase'
-                            }}
-                          >
-                            1º Lugar
-                          </span>
-                        )}
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                        <span
+                        <div
                           style={{
-                            color: 'var(--color-lavender)',
-                            fontWeight: 700,
-                            fontSize: '0.95rem'
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.5rem'
                           }}
                         >
-                          {house.points}{' '}
+                          <span style={{ fontSize: '1.1rem' }}>{house.icon}</span>
+                          <span style={{ color: '#fff', fontWeight: 600, fontSize: '0.9rem' }}>
+                            {house.name}
+                          </span>
+                          {index === 0 && (
+                            <span
+                              style={{
+                                backgroundColor: '#FFD700',
+                                color: '#000',
+                                fontSize: '0.6rem',
+                                fontWeight: 700,
+                                padding: '0.1rem 0.35rem',
+                                borderRadius: '4px',
+                                textTransform: 'uppercase'
+                              }}
+                            >
+                              1º Lugar
+                            </span>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                           <span
                             style={{
-                              fontSize: '0.7rem',
-                              fontWeight: 400,
-                              color: 'var(--text-primary)',
-                              opacity: 0.7
+                              color: 'var(--color-lavender)',
+                              fontWeight: 700,
+                              fontSize: '0.95rem'
                             }}
                           >
-                            pts
+                            {house.points}{' '}
+                            <span
+                              style={{
+                                fontSize: '0.7rem',
+                                fontWeight: 400,
+                                color: 'var(--text-primary)',
+                                opacity: 0.7
+                              }}
+                            >
+                              pts
+                            </span>
                           </span>
-                        </span>
 
-                        {isTeacher && (
-                          <div style={{ display: 'flex', gap: '0.25rem' }}>
-                            <button
-                              type="button"
-                              onClick={() => handleUpdatePoints(house.name, -10)}
-                              title="Retirar 10 pontos"
-                              style={{
-                                backgroundColor: 'rgba(255, 107, 107, 0.15)',
-                                border: '1px solid #ff6b6b',
-                                color: '#ff6b6b',
-                                borderRadius: '4px',
-                                padding: '0.2rem 0.4rem',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center'
-                              }}
-                            >
-                              <Minus size={12} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleUpdatePoints(house.name, 10)}
-                              title="Conceder 10 pontos"
-                              style={{
-                                backgroundColor: 'rgba(51, 101, 202, 0.2)',
-                                border: '1px solid var(--color-blue)',
-                                color: '#fff',
-                                borderRadius: '4px',
-                                padding: '0.2rem 0.4rem',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center'
-                              }}
-                            >
-                              <Plus size={12} />
-                            </button>
-                          </div>
-                        )}
+                          {isTeacher && (
+                            <div style={{ display: 'flex', gap: '0.25rem' }}>
+                              <button
+                                type="button"
+                                disabled={updatingHouse === house.name}
+                                onClick={() => handleUpdatePoints(house.name, -10)}
+                                title="Retirar 10 pontos"
+                                style={{
+                                  backgroundColor: 'rgba(255, 107, 107, 0.15)',
+                                  border: '1px solid #ff6b6b',
+                                  color: '#ff6b6b',
+                                  borderRadius: '4px',
+                                  padding: '0.2rem 0.4rem',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center'
+                                }}
+                              >
+                                <Minus size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={updatingHouse === house.name}
+                                onClick={() => handleUpdatePoints(house.name, 10)}
+                                title="Conceder 10 pontos"
+                                style={{
+                                  backgroundColor: 'rgba(51, 101, 202, 0.2)',
+                                  border: '1px solid var(--color-blue)',
+                                  color: '#fff',
+                                  borderRadius: '4px',
+                                  padding: '0.2rem 0.4rem',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center'
+                                }}
+                              >
+                                <Plus size={12} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    <div
-                      style={{
-                        width: '100%',
-                        backgroundColor: '#060c1a',
-                        borderRadius: '6px',
-                        height: '8px',
-                        overflow: 'hidden',
-                        border: '1px solid var(--border-color)'
-                      }}
-                    >
                       <div
                         style={{
-                          width: `${percentage}%`,
-                          height: '100%',
-                          backgroundColor: house.color,
-                          transition: 'width 0.4s ease-in-out',
-                          borderRadius: '6px'
+                          width: '100%',
+                          backgroundColor: '#060c1a',
+                          borderRadius: '6px',
+                          height: '8px',
+                          overflow: 'hidden',
+                          border: '1px solid var(--border-color)'
                         }}
-                      />
+                      >
+                        <div
+                          style={{
+                            width: `${percentage}%`,
+                            height: '100%',
+                            backgroundColor: house.color,
+                            transition: 'width 0.4s ease-in-out',
+                            borderRadius: '6px'
+                          }}
+                        />
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div
