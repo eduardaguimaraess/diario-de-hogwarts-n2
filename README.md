@@ -150,6 +150,7 @@ Conflitos de professor ou sala no mesmo dia e horário retornam HTTP `409`. O v�
 - `documentacao/consultas-explain.sql`: consultas analisadas e comando de melhoria documentado.
 - `documentacao/consulta-transacao-pontos.sql`: consulta de conferência dos eventos de pontuação.
 - `documentacao/consultas-alteracao-pocoes-feiticos.sql`: consultas de conferência da autoria.
+- `output/pdf/relatorio-tecnico-n2-diario-de-hogwarts.pdf`: relatório técnico da atividade N2.
 - As capturas dos planos `EXPLAIN` e dos resultados de autoria/transação ficam em `documentacao/`.
 
 ## Estrutura principal
