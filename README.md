@@ -1,44 +1,102 @@
 # Diário de Hogwarts
 
-Projeto acadêmico desenvolvido para a disciplina de Programação para Sistemas Web.
+Aplicação web acadêmica para a comunidade de Hogwarts, desenvolvida originalmente em Programação para Sistemas Web e ampliada para a atividade N2 de Modelo Relacional de Banco de Dados.
 
-## Tecnologias e arquitetura
+## Tecnologias
 
-- Frontend: React, TypeScript e Vite.
-- Backend: Node.js, TypeScript e Fastify.
-- MySQL: usuários e grade de aulas.
-- MongoDB: histórico de alterações da grade.
-- Backend organizado por funcionalidades, com separação entre rotas, controllers, services e repositories.
+- **Frontend:** React, TypeScript e Vite.
+- **Backend:** Node.js, TypeScript e Fastify.
+- **Banco relacional:** MySQL, usado para contas, grade, feitiços, poções, favoritos e pontuação das casas.
+- **Banco NoSQL:** MongoDB, usado para o histórico de alterações da grade.
 
-A organização por funcionalidades foi escolhida porque o sistema possui áreas distintas, como autenticação, grade e histórico. Cada módulo mantém seu fluxo próximo, enquanto as camadas separam HTTP, regras de negócio e acesso aos bancos, facilitando manutenção e evolução sem concentrar responsabilidades no servidor.
+O MySQL mantém os dados estruturados e seus relacionamentos, com chaves estrangeiras e transações. O MongoDB armazena documentos de histórico com uma cópia dos dados da aula em cada operação, preservando o estado registrado naquele momento.
+
+## Funcionalidades
+
+- Login por sessão e controle de acesso por perfil de aluno ou professor.
+- Cadastro de alunos e professores, com senha armazenada usando hash Argon2.
+- Consulta da grade, com paginação e busca.
+- Cadastro, edição e exclusão de aulas por professores; validação de conflito de professor ou sala no mesmo dia e horário.
+- Histórico de criação, edição e exclusão de aulas no MongoDB.
+- Cadastro de feitiços e poções no MySQL; cada cadastro feito na aplicação registra o usuário responsável em `created_by`.
+- Favoritos de feitiços locais ou de uma API externa.
+- Consulta e alteração dos pontos das casas por professores. Cada alteração atualiza a pontuação e registra um evento na mesma transação MySQL.
+
+## Modelo de dados SQL
+
+O arquivo `diario-de-hogwarts-backend/src/database/schema.sql` cria o banco `diario_hogwarts` e sete tabelas:
+
+| Tabela | Responsabilidade e relações |
+| --- | --- |
+| `houses` | Casas e pontuação atual. Relaciona-se com usuários e eventos de pontuação. |
+| `users` | Contas, perfil e casa do usuário. O e-mail é único. |
+| `schedule` | Aulas; `teacher_id` pode relacionar a aula a um professor cadastrado. |
+| `spells` | Feitiços cadastrados; `created_by` referencia quem os cadastrou. |
+| `potions` | Poções cadastradas; `created_by` referencia quem as cadastrou. |
+| `spell_favorites` | Favoritos associados a um usuário e a um feitiço local ou externo. |
+| `house_point_events` | Histórico de pontos, com referências à casa e ao professor responsável. |
+
+Os vínculos de autoria em `spells` e `potions` aceitam `NULL` para os registros iniciais do seed. Se uma conta for removida, `ON DELETE SET NULL` preserva o feitiço ou a poção. Para favoritos, a remoção do usuário remove os favoritos associados. As demais regras de integridade estão definidas nas chaves estrangeiras do schema.
+
+O `schema.sql` descreve a estrutura completa para uma instalação nova. O `seed.sql` insere as quatro casas e dados de demonstração da grade, dos feitiços e das poções. Contas não são inseridas pelo seed: a primeira conta de professor deve ser criada pelo script interativo, que gera o hash da senha.
+
+## Modelo NoSQL
+
+O backend usa o banco configurado por `MONGODB_DB_NAME` e a coleção `schedule_history`. Cada documento guarda:
+
+- `scheduleId`: identificador da aula;
+- `action`: `created`, `updated` ou `deleted`;
+- `snapshot`: cópia dos dados da aula no momento da operação;
+- `occurredAt`: data e hora do registro.
+
+O histórico é gravado e consultado pelo backend. A rota de leitura retorna os 50 registros mais recentes e exige perfil de professor.
+
+## Transação de pontos das casas
+
+Ao alterar a pontuação, o backend inicia uma transação MySQL, bloqueia a linha da casa, atualiza `houses.points` e insere o registro em `house_point_events`. Se alguma etapa falhar ou a pontuação ficar negativa, executa `ROLLBACK`; se tudo der certo, executa `COMMIT`. Não há transação distribuída entre MySQL e MongoDB.
+
+## Consultas e índices
+
+O schema inclui índices para chaves estrangeiras e consultas do domínio, incluindo `idx_users_role_name (role, name)`, usado pela consulta que filtra professores e os ordena pelo nome. A análise das consultas e seus planos está em `documentacao/consultas-explain.sql`; as capturas antes e depois estão na mesma pasta.
+
+A busca paginada da grade usa `schedule` e `users`. No conjunto pequeno de demonstração, o plano pode percorrer as linhas e usar ordenação temporária; esse resultado é registrado e interpretado nas evidências, sem afirmar que a consulta seja lenta nesse volume.
 
 ## Requisitos
 
 - Node.js e npm.
-- MySQL em execução.
-- MongoDB Atlas ou uma instância local do MongoDB.
+- MySQL 8 ou compatível, em execução.
+- MongoDB Atlas ou uma instância MongoDB local.
 
-## Configuração inicial
+## Configuração local
 
-1. Clone o repositório e abra a pasta do projeto.
+1. Abra a pasta `diario-de-hogwarts-n2`.
 2. No MySQL Workbench, execute `diario-de-hogwarts-backend/src/database/schema.sql` e depois `diario-de-hogwarts-backend/src/database/seed.sql`.
-3. Copie `diario-de-hogwarts-backend/.env.example` para `diario-de-hogwarts-backend/.env` e preencha as credenciais do MySQL, a URI do MongoDB e a chave da sessão.
+3. Copie `diario-de-hogwarts-backend/.env.example` para `diario-de-hogwarts-backend/.env`.
+4. Configure no `.env` as credenciais do MySQL, a URI MongoDB e uma chave de sessão. Não inclua o `.env` real na entrega.
 
-Gere uma chave de sessão hexadecimal com 64 caracteres executando no terminal:
+Gere uma chave hexadecimal de sessão com 64 caracteres no terminal:
 
 ```bash
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Use o resultado como valor de `SESSION_KEY`. Na URI do MongoDB, substitua usuário, senha e endereço do cluster pelos valores da sua conta. Se a senha tiver caracteres especiais, codifique-os para URL.
+Use a saída como valor de `SESSION_KEY`. Na URI do MongoDB, configure usuário, senha e endereço do cluster. Caracteres especiais da senha devem ser codificados para URL.
 
-Se o banco já existia antes do vínculo entre aulas e professores, execute uma única vez `diario-de-hogwarts-backend/src/database/migrations/001_schedule_teacher_fk.sql` no MySQL Workbench. Essa migração adiciona o vínculo sem alterar as aulas existentes; elas continuam exibindo o nome de professor que já tinham.
+## Criar a primeira conta de professor
+
+No terminal, dentro de `diario-de-hogwarts-backend`, execute:
+
+```bash
+npx tsx src/scripts/createUser.ts
+```
+
+O script solicita nome, e-mail, perfil, casa e senha. Depois, um professor pode cadastrar outras contas pela interface. As casas aceitas são Grifinória, Sonserina, Corvinal e Lufa-Lufa.
 
 ## Executar localmente
 
-Abra dois terminais na pasta do projeto.
+Abra dois terminais na pasta `diario-de-hogwarts-n2`.
 
-Backend:
+No primeiro, inicie o backend:
 
 ```bash
 cd diario-de-hogwarts-backend
@@ -46,50 +104,55 @@ npm install
 npm run dev
 ```
 
-Frontend:
+No segundo, inicie o frontend:
 
 ```bash
 npm install
 npm run dev
 ```
 
-O backend inicia em `http://localhost:3333` e o frontend em `http://localhost:5173`.
+O backend fica disponível em `http://localhost:3333` e o frontend em `http://localhost:5173`.
 
-## Contas de acesso
+O backend verifica a chave de sessão e tenta conectar ao MySQL e ao MongoDB antes de iniciar. Se a configuração estiver inválida ou um dos bancos estiver indisponível na inicialização, o servidor registra o erro e encerra.
 
-As senhas são armazenadas com hash Argon2. O login é feito na página inicial; o sistema identifica o perfil da conta após a autenticação. Depois de entrar, professores têm acesso ao menu **Cadastrar usuários**, que permite criar contas de alunos e professores. Essa rota também é protegida no backend: alunos recebem `403` se tentarem acessá-la diretamente.
+Nas operações da grade, a alteração SQL é concluída antes da gravação do histórico MongoDB. Se o MongoDB falhar depois da gravação SQL, não há transação distribuída para desfazer a mudança SQL; a requisição pode falhar e o histórico daquela alteração pode não ser registrado. A leitura do histórico também depende do MongoDB estar disponível.
 
-Para criar o primeiro professor, antes de haver uma conta habilitada a usar o formulário, execute o script inicial na pasta `diario-de-hogwarts-backend`:
+## Endpoints principais
 
-```bash
-npx tsx src/scripts/createUser.ts
-```
+| Método e rota | Uso e acesso |
+| --- | --- |
+| `GET /health` | Verifica se o servidor está ativo. |
+| `POST /auth/login` | Inicia sessão. |
+| `GET /auth/me` | Retorna o usuário da sessão. |
+| `POST /auth/logout` | Encerra a sessão. |
+| `POST /auth/users` | Cadastra usuário; somente professores. |
+| `GET /schedule` | Lista aulas; exige autenticação. |
+| `GET /schedule/paginated` | Busca paginada; exige autenticação. |
+| `GET /schedule/teachers` | Lista professores para a grade; somente professores. |
+| `POST /schedule` | Cadastra aula; somente professores. |
+| `PUT /schedule/:id` | Atualiza aula; somente professores. |
+| `DELETE /schedule/:id` | Exclui aula; somente professores. |
+| `GET /schedule/history` | Lê histórico MongoDB; somente professores. |
+| `GET /spells` e `POST /spells` | Consulta e cadastra feitiços; exige autenticação. |
+| `GET /potions` e `POST /potions` | Consulta e cadastra poções; exige autenticação. |
+| `GET /spells/favorites` | Lista favoritos do usuário autenticado. |
+| `POST /spells/favorites` | Adiciona favorito local ou externo. |
+| `DELETE /spells/favorites/:id` | Remove favorito do próprio usuário. |
+| `GET /houses/points` | Consulta pontuação das casas; exige autenticação. |
+| `POST /houses/points` | Altera pontuação e registra evento; somente professores. |
 
-O script solicita nome, email, perfil, casa e senha. As casas aceitas são Grifinória, Sonserina, Corvinal e Lufa-Lufa.
+Conflitos de professor ou sala no mesmo dia e horário retornam HTTP `409`. O vínculo de uma aula a um professor inválido retorna HTTP `400`.
 
-Alunos podem consultar a grade. Professores podem cadastrar, editar e excluir aulas, consultar o histórico e alterar os pontos das casas na interface. O backend também protege as operações de escrita e o histórico conforme o perfil.
+## Evidências e documentação
 
-Na criação e edição da grade, o backend impede que um professor ou uma sala apareça em duas aulas no mesmo dia e horário. Esses conflitos retornam HTTP `409` com uma mensagem explicativa.
+- `evidencias/`: capturas dos fluxos da aplicação, persistência, histórico MongoDB, busca e conflitos.
+- `documentacao/modelo-relacional.png`: diagrama EER atualizado.
+- `documentacao/consultas-explain.sql`: consultas analisadas e comando de melhoria documentado.
+- `documentacao/consulta-transacao-pontos.sql`: consulta de conferência dos eventos de pontuação.
+- `documentacao/consultas-alteracao-pocoes-feiticos.sql`: consultas de conferência da autoria.
+- As capturas dos planos `EXPLAIN` e dos resultados de autoria/transação ficam em `documentacao/`.
 
-O cadastro de alunos e professores é centralizado na tabela `users`, diferenciada pelo campo `role`. Ao cadastrar ou editar uma aula, o formulário carrega somente usuários com perfil `teacher`; o vínculo é salvo em `schedule.teacher_id`. Aulas antigas ficam sem vínculo até serem editadas e receberem um professor pelo select.
-
-## Dados e endpoints principais
-
-- `GET /health`: verifica se o backend está ativo.
-- `POST /auth/login`, `GET /auth/me` e `POST /auth/logout`: autenticação por sessão.
-- `GET /schedule/paginated?page=1&limit=5&search=Poções`: consulta paginada e filtrada da grade.
-- `GET /schedule/teachers`: lista de professores cadastrados, disponível para professores autenticados.
-- `GET /schedule/history`: histórico de criação, edição e exclusão armazenado no MongoDB; acesso de professor.
-
-O histórico guarda a ação, o horário e uma cópia dos dados da aula no momento da alteração.
-
-## Evidências da N2
-
-As capturas dos fluxos principais estão em `evidencias/`: painéis de professor e aluno, select de professor no cadastro, aula na grade, persistência no MySQL, exclusão, histórico no MongoDB, busca paginada e conflito HTTP `409`.
-
-`13-medicao-filtro-frontend-console.png` registra o tempo do filtro executado no frontend. A medição HTTP está registrada em `evidencias/14-network-busca-timing.png` e `evidencias/15-network-busca-headers.png`: a consulta paginada para “Poções” retornou `GET`, status `200` e duração total de `6,32 ms` nesse ambiente. A medição do filtro no console é complementar; a duração HTTP foi obtida na aba Network.
-
-## Organização principal
+## Estrutura principal
 
 ```text
 src/
@@ -99,10 +162,10 @@ src/
 └── services/         # Comunicação com o backend
 
 diario-de-hogwarts-backend/src/
-├── database/         # Conexões, schema e dados iniciais
+├── database/         # Conexões, schema, seed e migrações
 ├── modules/
 │   ├── auth/          # Autenticação e autorização
-│   ├── schedule/      # CRUD e consulta paginada de aulas
-│   └── scheduleHistory/ # Registro e consulta do histórico no MongoDB
-└── routes/           # Rotas HTTP
+│   ├── schedule/      # Grade, conflitos e consultas paginadas
+│   └── scheduleHistory/ # Histórico armazenado no MongoDB
+└── routes/           # Rotas de feitiços, poções, favoritos e casas
 ```
