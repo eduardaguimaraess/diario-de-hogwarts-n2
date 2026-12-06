@@ -9,6 +9,7 @@ interface PotionRow extends RowDataPacket {
   difficulty: 'Iniciante' | 'Intermediário' | 'Avançado';
   effect: string;
   ingredients: string;
+  createdBy: number | null;
 }
 
 const validDifficulties = [
@@ -23,14 +24,22 @@ export async function potionsRoutes(server: FastifyInstance) {
     { preHandler: requireAuthentication },
     async (_request, reply) => {
       const [rows] = await database.query<PotionRow[]>(
-        `SELECT id, name, difficulty, effect, ingredients
+        `SELECT
+           id,
+           name,
+           difficulty,
+           effect,
+           ingredients,
+           created_by AS createdBy
          FROM potions
          ORDER BY id`
       );
 
       const potions = rows.map((potion) => ({
         ...potion,
-        id: String(potion.id)
+        id: String(potion.id),
+        createdBy:
+          potion.createdBy === null ? null : String(potion.createdBy)
       }));
 
       return reply.status(200).send(potions);
@@ -41,6 +50,14 @@ export async function potionsRoutes(server: FastifyInstance) {
     '/potions',
     { preHandler: requireAuthentication },
     async (request, reply) => {
+      const user = request.session.get('user');
+
+      if (!user) {
+        return reply.status(401).send({
+          error: 'Sessão não autenticada.'
+        });
+      }
+
       const body = request.body as Record<string, unknown>;
 
       const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -67,18 +84,21 @@ export async function potionsRoutes(server: FastifyInstance) {
         });
       }
 
-      if (!validDifficulties.includes(
-        difficulty as (typeof validDifficulties)[number]
-      )) {
+      if (
+        !validDifficulties.includes(
+          difficulty as (typeof validDifficulties)[number]
+        )
+      ) {
         return reply.status(400).send({
           error: 'A dificuldade deve ser Iniciante, Intermediário ou Avançado.'
         });
       }
 
       const [result] = await database.execute<ResultSetHeader>(
-        `INSERT INTO potions (name, difficulty, effect, ingredients)
-         VALUES (?, ?, ?, ?)`,
-        [name, difficulty, effect, ingredients]
+        `INSERT INTO potions
+           (name, difficulty, effect, ingredients, created_by)
+         VALUES (?, ?, ?, ?, ?)`,
+        [name, difficulty, effect, ingredients, user.id]
       );
 
       return reply.status(201).send({
@@ -86,7 +106,8 @@ export async function potionsRoutes(server: FastifyInstance) {
         name,
         difficulty,
         effect,
-        ingredients
+        ingredients,
+        createdBy: String(user.id)
       });
     }
   );

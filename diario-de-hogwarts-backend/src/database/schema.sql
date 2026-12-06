@@ -6,6 +6,7 @@ CREATE DATABASE IF NOT EXISTS diario_hogwarts
 
 USE diario_hogwarts;
 
+-- Casas e pontuação atual.
 CREATE TABLE IF NOT EXISTS houses (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   name VARCHAR(50) NOT NULL,
@@ -15,6 +16,7 @@ CREATE TABLE IF NOT EXISTS houses (
   UNIQUE KEY uq_houses_name (name)
 ) ENGINE=InnoDB;
 
+-- Contas de alunos e professores.
 CREATE TABLE IF NOT EXISTS users (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   name VARCHAR(120) NOT NULL,
@@ -27,8 +29,6 @@ CREATE TABLE IF NOT EXISTS users (
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
   KEY idx_users_house (house),
-
-  -- Ajuda a filtrar professores e ordenar seus nomes.
   KEY idx_users_role_name (role, name),
 
   CONSTRAINT fk_users_house
@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS users (
     ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
+-- Grade de aulas; o vínculo com o professor é opcional
+-- para preservar aulas sem uma conta associada.
 CREATE TABLE IF NOT EXISTS schedule (
   id VARCHAR(30) NOT NULL,
   subject VARCHAR(100) NOT NULL,
@@ -55,18 +57,29 @@ CREATE TABLE IF NOT EXISTS schedule (
     ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
+-- Feitiços cadastrados na aplicação.
+-- created_by identifica o usuário que fez o cadastro.
 CREATE TABLE IF NOT EXISTS spells (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   name VARCHAR(120) NOT NULL,
   category VARCHAR(80) NOT NULL,
   effect TEXT NOT NULL,
+  created_by BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
   PRIMARY KEY (id),
   KEY idx_spells_name (name),
-  KEY idx_spells_category (category)
+  KEY idx_spells_category (category),
+  KEY idx_spells_created_by (created_by),
+
+  CONSTRAINT fk_spells_created_by
+    FOREIGN KEY (created_by) REFERENCES users(id)
+    ON UPDATE CASCADE
+    ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+-- Poções cadastradas na aplicação.
+-- created_by identifica o usuário que fez o cadastro.
 CREATE TABLE IF NOT EXISTS potions (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   name VARCHAR(120) NOT NULL,
@@ -74,13 +87,22 @@ CREATE TABLE IF NOT EXISTS potions (
     NOT NULL DEFAULT 'Intermediário',
   effect TEXT NOT NULL,
   ingredients TEXT NOT NULL,
+  created_by BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
   PRIMARY KEY (id),
   KEY idx_potions_name (name),
-  KEY idx_potions_difficulty (difficulty)
+  KEY idx_potions_difficulty (difficulty),
+  KEY idx_potions_created_by (created_by),
+
+  CONSTRAINT fk_potions_created_by
+    FOREIGN KEY (created_by) REFERENCES users(id)
+    ON UPDATE CASCADE
+    ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+-- Favoritos de feitiços cadastrados localmente
+-- ou encontrados em uma API externa.
 CREATE TABLE IF NOT EXISTS spell_favorites (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id BIGINT UNSIGNED NOT NULL,
@@ -105,6 +127,7 @@ CREATE TABLE IF NOT EXISTS spell_favorites (
     ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
+-- Histórico de alterações na pontuação das casas.
 CREATE TABLE IF NOT EXISTS house_point_events (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   house_id BIGINT UNSIGNED NOT NULL,

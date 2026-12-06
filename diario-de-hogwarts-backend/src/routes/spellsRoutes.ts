@@ -8,6 +8,7 @@ interface SpellRow extends RowDataPacket {
   name: string;
   category: string;
   effect: string;
+  createdBy: number | null;
 }
 
 export async function spellsRoutes(server: FastifyInstance) {
@@ -16,14 +17,16 @@ export async function spellsRoutes(server: FastifyInstance) {
     { preHandler: requireAuthentication },
     async (_request, reply) => {
       const [rows] = await database.query<SpellRow[]>(
-        `SELECT id, name, category, effect
+        `SELECT id, name, category, effect, created_by AS createdBy
          FROM spells
          ORDER BY id`
       );
 
       const spells = rows.map((spell) => ({
         ...spell,
-        id: String(spell.id)
+        id: String(spell.id),
+        createdBy:
+          spell.createdBy === null ? null : String(spell.createdBy)
       }));
 
       return reply.status(200).send(spells);
@@ -34,6 +37,14 @@ export async function spellsRoutes(server: FastifyInstance) {
     '/spells',
     { preHandler: requireAuthentication },
     async (request, reply) => {
+      const user = request.session.get('user');
+
+      if (!user) {
+        return reply.status(401).send({
+          error: 'Sessão não autenticada.'
+        });
+      }
+
       const body = request.body as Record<string, unknown>;
 
       const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -54,16 +65,17 @@ export async function spellsRoutes(server: FastifyInstance) {
       }
 
       const [result] = await database.execute<ResultSetHeader>(
-        `INSERT INTO spells (name, category, effect)
-         VALUES (?, ?, ?)`,
-        [name, category, effect]
+        `INSERT INTO spells (name, category, effect, created_by)
+         VALUES (?, ?, ?, ?)`,
+        [name, category, effect, user.id]
       );
 
       return reply.status(201).send({
         id: String(result.insertId),
         name,
         category,
-        effect
+        effect,
+        createdBy: String(user.id)
       });
     }
   );
